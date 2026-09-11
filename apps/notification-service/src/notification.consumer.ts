@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { EventPattern, Payload } from '@nestjs/microservices';
 import { NotificationService } from './notification.service';
+import { EmailService } from './email.service';
 import { NotificationType } from './entities/notification.entity';
 import { KafkaTopics, KafkaEvent } from '@devflow/common';
 
@@ -37,7 +38,10 @@ interface NotificationEventData {
 export class NotificationConsumer {
   private readonly logger = new Logger(NotificationConsumer.name);
 
-  constructor(private readonly notificationService: NotificationService) {}
+  constructor(
+    private readonly notificationService: NotificationService,
+    private readonly emailService: EmailService,
+  ) {}
 
   // ─── Kafka transport bindings (Phase 2) ───────────────────
   // Each @EventPattern subscribes the consumer to a topic and delegates to the
@@ -159,6 +163,17 @@ export class NotificationConsumer {
             expiresAt: data.expiresAt,
           },
         });
+        // Phase 3: deliver the reset link by email.
+        if (data.email && data.resetLink) {
+          await this.emailService.send({
+            to: data.email,
+            subject: 'Reset your DevFlow password',
+            text:
+              `We received a request to reset your password.\n\n` +
+              `Reset it here: ${data.resetLink}\n\n` +
+              `If you didn't request this, you can safely ignore this email.`,
+          });
+        }
         break;
 
       default:

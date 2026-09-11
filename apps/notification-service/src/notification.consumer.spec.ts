@@ -2,19 +2,23 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { KafkaTopics } from '@devflow/common';
 import { NotificationConsumer } from './notification.consumer';
 import { NotificationService } from './notification.service';
+import { EmailService } from './email.service';
 import { NotificationType } from './entities/notification.entity';
 
 describe('NotificationConsumer', () => {
   let consumer: NotificationConsumer;
   let notificationService: { create: jest.Mock };
+  let emailService: { send: jest.Mock };
 
   beforeEach(async () => {
     notificationService = { create: jest.fn().mockResolvedValue(undefined) };
+    emailService = { send: jest.fn().mockResolvedValue(true) };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         NotificationConsumer,
         { provide: NotificationService, useValue: notificationService },
+        { provide: EmailService, useValue: emailService },
       ],
     }).compile();
 
@@ -147,6 +151,37 @@ describe('NotificationConsumer', () => {
         }),
       }),
     );
+
+    // Phase 3: the reset link is also delivered by email.
+    expect(emailService.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'john@devflow.io',
+        subject: expect.stringContaining('Reset your DevFlow password'),
+        text: expect.stringContaining(
+          'http://localhost:3000/reset-password?token=reset-token-abc',
+        ),
+      }),
+    );
+  });
+
+  it('does not send an email for password reset when the email is missing', async () => {
+    await consumer.handleEvent(KafkaTopics.PASSWORD_RESET_REQUESTED, {
+      userId: 'user-1',
+      ownerId: '',
+      resetLink: 'http://localhost:3000/reset-password?token=abc',
+    });
+
+    expect(notificationService.create).toHaveBeenCalled();
+    expect(emailService.send).not.toHaveBeenCalled();
+  });
+
+  it('does not send an email for non-reset events', async () => {
+    await consumer.handleEvent(KafkaTopics.USER_CREATED, {
+      userId: 'user-1',
+      ownerId: '',
+    });
+
+    expect(emailService.send).not.toHaveBeenCalled();
   });
 
   it('ignores unknown topics without creating a notification', async () => {

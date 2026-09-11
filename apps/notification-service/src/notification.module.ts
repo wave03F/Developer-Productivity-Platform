@@ -7,6 +7,7 @@ import { Notification } from './entities/notification.entity';
 import { NotificationController } from './notification.controller';
 import { NotificationService } from './notification.service';
 import { NotificationConsumer } from './notification.consumer';
+import { EmailService } from './email.service';
 
 @Module({
   imports: [
@@ -19,6 +20,6 @@ import { NotificationConsumer } from './notification.consumer';
     KafkaModule.forRoot(),
   ],
   controllers: [NotificationController],
-  providers: [NotificationService, NotificationConsumer],
+  providers: [NotificationService, NotificationConsumer, EmailService],
 })
 export class NotificationModule {}

@@ -33,7 +33,11 @@ describe('PipelineService', () => {
         },
         {
           provide: getRepositoryToken(PipelineRun),
-          useValue: { create: jest.fn((v) => v), save: jest.fn() },
+          useValue: {
+            create: jest.fn((v) => v),
+            save: jest.fn(),
+            findOne: jest.fn(),
+          },
         },
         {
           provide: KafkaProducerService,
@@ -84,13 +88,18 @@ describe('PipelineService', () => {
   });
 
   describe('trigger', () => {
-    it('creates a QUEUED manual run and emits PIPELINE_TRIGGERED', async () => {
+    it('creates a QUEUED manual run, emits PIPELINE_TRIGGERED, then executes it', async () => {
       pipelineRepo.findOne.mockResolvedValue({
         id: 'pl-1',
         projectId: 'proj-1',
         name: 'CI',
       } as Pipeline);
+      // First save = the queued run; executeRun re-loads and saves it again.
       runRepo.save.mockResolvedValue({ id: 'run-1' } as PipelineRun);
+      runRepo.findOne.mockResolvedValue({
+        id: 'run-1',
+        pipelineId: 'pl-1',
+      } as PipelineRun);
 
       const result = await service.trigger('pl-1');
 
@@ -112,7 +121,46 @@ describe('PipelineService', () => {
         }),
         'pipeline-service',
       );
+      // Execution runs, so build lifecycle events are emitted too.
+      const emittedTopics = kafkaProducer.emit.mock.calls.map((c) => c[0]);
+      expect(emittedTopics).toContain(KafkaTopics.BUILD_STARTED);
+      expect(emittedTopics).toContain(KafkaTopics.BUILD_FINISHED);
       expect(result.id).toBe('run-1');
+    });
+  });
+
+  describe('executeRun', () => {
+    it('emits BUILD_STARTED then BUILD_FINISHED and records duration', async () => {
+      runRepo.findOne.mockResolvedValue({
+        id: 'run-1',
+        pipelineId: 'pl-1',
+      } as PipelineRun);
+      runRepo.save.mockImplementation(async (r) => r as PipelineRun);
+
+      const result = await service.executeRun('run-1', 'proj-1');
+
+      const emittedTopics = kafkaProducer.emit.mock.calls.map((c) => c[0]);
+      expect(emittedTopics).toEqual([
+        KafkaTopics.BUILD_STARTED,
+        KafkaTopics.BUILD_FINISHED,
+      ]);
+
+      // BUILD_FINISHED carries a success status and a numeric duration.
+      const finishedPayload = kafkaProducer.emit.mock.calls.find(
+        (c) => c[0] === KafkaTopics.BUILD_FINISHED,
+      )?.[1] as { status: string; duration: number };
+      expect(finishedPayload.status).toBe('success');
+      expect(typeof finishedPayload.duration).toBe('number');
+
+      expect(result.status).toBe(PipelineRunStatus.SUCCESS);
+    });
+
+    it('throws NotFoundException when the run does not exist', async () => {
+      runRepo.findOne.mockResolvedValue(null);
+
+      await expect(
+        service.executeRun('ghost', 'proj-1'),
+      ).rejects.toBeInstanceOf(NotFoundException);
     });
   });
 });

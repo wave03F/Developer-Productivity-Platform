@@ -1,15 +1,27 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { SummarizeLogDto } from '../dto/summarize-log.dto';
+import { OpenAiService } from './openai.service';
+
+interface SummaryOutput {
+  text: string;
+  causes: string[];
+  fixes: string[];
+  severity: string;
+}
 
 @Injectable()
 export class SummarizerService {
   private readonly logger = new Logger(SummarizerService.name);
 
+  constructor(private readonly openai: OpenAiService) {}
+
   async summarize(dto: SummarizeLogDto) {
     this.logger.log(`Summarizing error log (${dto.logContent.length} chars)`);
 
-    // Phase 3: Replace with OpenAI API call
-    const summary = this.generateMockSummary(dto.logContent);
+    // Phase 3: use OpenAI when configured, otherwise fall back to a mock.
+    const summary =
+      (await this.generateAiSummary(dto)) ??
+      this.generateMockSummary(dto.logContent);
 
     return {
       originalLength: dto.logContent.length,
@@ -20,7 +32,37 @@ export class SummarizerService {
     };
   }
 
-  private generateMockSummary(log: string) {
+  /**
+   * Request a log summary from OpenAI. Returns null when OpenAI is disabled or
+   * the call/parse fails, so the caller falls back to the mock.
+   */
+  private async generateAiSummary(
+    dto: SummarizeLogDto,
+  ): Promise<SummaryOutput | null> {
+    const raw = await this.openai.completeJson<{
+      text?: string;
+      causes?: string[];
+      fixes?: string[];
+      severity?: string;
+    }>(
+      'You analyze application error logs. Respond ONLY with a JSON object shaped as ' +
+        '{ "text": string, "causes": string[], "fixes": string[], "severity": "info"|"warning"|"critical" }.',
+      `${dto.context ? `Context: ${dto.context}\n\n` : ''}Summarize this error log:\n\n${dto.logContent}`,
+    );
+
+    if (!raw || !raw.text) {
+      return null;
+    }
+
+    return {
+      text: raw.text,
+      causes: Array.isArray(raw.causes) ? raw.causes : [],
+      fixes: Array.isArray(raw.fixes) ? raw.fixes : [],
+      severity: raw.severity ?? 'info',
+    };
+  }
+
+  private generateMockSummary(log: string): SummaryOutput {
     const hasError = log.toLowerCase().includes('error');
     const hasTimeout = log.toLowerCase().includes('timeout');
     const hasOOM = log.toLowerCase().includes('out of memory');

@@ -1,5 +1,4 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { KafkaTopics } from '@devflow/common';
 import { AiConsumer } from './ai.consumer';
 import { ReviewService } from './services/review.service';
 import { AnomalyService } from './services/anomaly.service';

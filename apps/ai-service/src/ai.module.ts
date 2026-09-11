@@ -11,6 +11,7 @@ import { SummarizerController } from './controllers/summarizer.controller';
 import { SummarizerService } from './services/summarizer.service';
 import { AnomalyController } from './controllers/anomaly.controller';
 import { AnomalyService } from './services/anomaly.service';
+import { OpenAiService } from './services/openai.service';
 import { AiConsumer } from './ai.consumer';
 
 @Module({
@@ -24,6 +25,12 @@ import { AiConsumer } from './ai.consumer';
     KafkaModule.forRoot(),
   ],
   controllers: [ReviewController, SummarizerController, AnomalyController],
-  providers: [ReviewService, SummarizerService, AnomalyService, AiConsumer],
+  providers: [
+    ReviewService,
+    SummarizerService,
+    AnomalyService,
+    OpenAiService,
+    AiConsumer,
+  ],
 })
 export class AiModule {}

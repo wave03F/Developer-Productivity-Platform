@@ -406,15 +406,14 @@ Producers publish via `KafkaProducerService.emit()`, which wraps the payload in 
 
 | Service | Publishes | Consumes (`@EventPattern`) |
 | --- | --- | --- |
+| gateway (webhooks) | `pr.opened`, `push.received` | — |
 | auth-service | `user.created`, `user.login`, `password.reset.requested` | — |
 | project-service | `project.created/updated/deleted`, `member.added/removed` | — |
-| pipeline-service | `pipeline.created`, `pipeline.triggered` | — |
+| pipeline-service | `pipeline.created`, `pipeline.triggered`, `build.started`, `build.finished` | — |
 | ai-service | `anomaly.detected`, `review.completed` | `pr.opened`, `build.finished` |
 | notification-service | — | `user.created`, `project.created`, `member.added`, `build.finished`, `anomaly.detected`, `password.reset.requested` |
 
-The notification service turns each consumed event into a typed, user-facing notification; the AI service reacts to `pr.opened` (auto code review) and `build.finished` (anomaly analysis).
-
-> Note: `build.finished` and `pr.opened` have consumers wired and ready, but their producers (a pipeline execution engine and a webhook receiver) are planned for a later phase — the consumer side already handles them when produced.
+The notification service turns each consumed event into a typed, user-facing notification (and emails password-reset links); the AI service reacts to `pr.opened` (auto code review) and `build.finished` (anomaly analysis).
 
 ## Deployment Topology
 
@@ -508,13 +507,20 @@ The platform is being built in phases:
 
 - **Phase 1 (done)** — Core services, REST APIs, and shared libraries.
 - **Phase 2 (done)** — Kafka transport wiring with `@EventPattern` consumers (notification-service, ai-service), producers across all services, and unit tests for all 9 projects.
-- **Phase 3 (planned)** — Pipeline execution engine emitting `build.*` events, a webhook receiver emitting `pr.*` / `push.*` events, real OpenAI-backed code review, and email delivery for notifications.
+- **Phase 3 (done)** — End-to-end event flow:
+  - **Pipeline execution engine** — `pipeline-service` runs a triggered pipeline and emits `build.started` / `build.finished`.
+  - **Webhook receiver** — the Gateway accepts Git provider webhooks (with optional HMAC-SHA256 signature verification) and emits `pr.opened` / `push.received`.
+  - **OpenAI integration** — `ai-service` uses OpenAI for code review and log summaries when `OPENAI_API_KEY` is set, and falls back to deterministic mock output otherwise.
+  - **Email delivery** — `notification-service` sends password-reset links via SMTP (nodemailer), degrading to logging when SMTP is not configured.
+
+With Phase 3 the primary loop closes: a webhook or pipeline trigger produces events that AI analysis and notifications consume and act on.
 
 ### Production hardening (follow-ups)
 
 - Password-reset links travel through a Kafka event; restrict retention on the `password.reset.requested` topic and prefer short-lived, single-use tokens.
 - Encrypt project `git_token` at rest.
 - Terminate TLS at the Gateway / ingress and run each service and its infrastructure as isolated containers.
+- Replace the simulated pipeline runner with a real execution backend.
 
 ---
 
