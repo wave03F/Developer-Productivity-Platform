@@ -1,0 +1,29 @@
+{
+  "name": "notification-service",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/notification-service/src",
+  "projectType": "application",
+  "tags": ["scope:app"],
+  "targets": {
+    "build": {
+      "executor": "@nx/webpack:webpack",
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "outputPath": "dist/apps/notification-service",
+        "main": "apps/notification-service/src/main.ts",
+        "tsConfig": "apps/notification-service/tsconfig.app.json",
+        "target": "node", "compiler": "tsc",
+        "webpackConfig": "apps/notification-service/webpack.config.js"
+      }
+    },
+    "serve": { "executor": "@nx/js:node", "options": { "buildTarget": "notification-service:build", "watch": true } },
+    "lint": { "executor": "@nx/eslint:lint", "options": { "lintFilePatterns": ["apps/notification-service/**/*.ts"] } },
+    "test": {
+      "executor": "@nx/jest:jest",
+      "outputs": ["{workspaceRoot}/coverage/apps/notification-service"],
+      "options": {
+        "jestConfig": "apps/notification-service/jest.config.ts"
+      }
+    }
+  }
+}
