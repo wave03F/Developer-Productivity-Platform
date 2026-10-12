@@ -5,6 +5,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { DatabaseModule } from '@devflow/database';
 import { KafkaModule } from '@devflow/kafka';
+import { HealthController } from '@devflow/common';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { User } from './entities/user.entity';
@@ -32,7 +33,7 @@ import { JwtRefreshStrategy } from './strategies/jwt-refresh.strategy';
     }),
     KafkaModule.forRoot(),
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, HealthController],
   providers: [AuthService, JwtStrategy, JwtRefreshStrategy],
   exports: [AuthService],
 })

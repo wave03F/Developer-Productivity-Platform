@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DatabaseModule } from '@devflow/database';
 import { KafkaModule } from '@devflow/kafka';
+import { HealthController } from '@devflow/common';
 import { Notification } from './entities/notification.entity';
 import { NotificationController } from './notification.controller';
 import { NotificationService } from './notification.service';
@@ -19,7 +20,7 @@ import { EmailService } from './email.service';
     TypeOrmModule.forFeature([Notification]),
     KafkaModule.forRoot(),
   ],
-  controllers: [NotificationController],
+  controllers: [NotificationController, HealthController],
   providers: [NotificationService, NotificationConsumer, EmailService],
 })
 export class NotificationModule {}

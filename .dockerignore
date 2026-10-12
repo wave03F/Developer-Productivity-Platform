@@ -1,0 +1,37 @@
+# Dependencies (reinstalled inside the image via npm ci)
+node_modules
+**/node_modules
+
+# Build output (regenerated inside the image)
+dist
+tmp
+out-tsc
+
+# Nx local cache & workspace data
+.nx/cache
+.nx/workspace-data
+
+# Secrets & local env (never ship into images)
+.env
+.env.local
+.env.*.local
+
+# VCS & IDE
+.git
+.gitignore
+.idea
+.vscode
+
+# Logs & coverage
+coverage
+*.log
+npm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker / compose (not needed inside the image)
+Dockerfile
+.dockerignore
+docker-compose*.yml

@@ -30,3 +30,9 @@ export * from './constants/roles.constant';
 
 // Entities
 export * from './entities/base.entity';
+
+// Health
+export * from './health/health.controller';
+
+// Config helpers
+export * from './config/cors';

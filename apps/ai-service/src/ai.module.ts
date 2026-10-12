@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DatabaseModule } from '@devflow/database';
 import { KafkaModule } from '@devflow/kafka';
+import { HealthController } from '@devflow/common';
 import { AiReview } from './entities/ai-review.entity';
 import { AiAnomaly } from './entities/ai-anomaly.entity';
 import { ReviewController } from './controllers/review.controller';
@@ -24,7 +25,12 @@ import { AiConsumer } from './ai.consumer';
     TypeOrmModule.forFeature([AiReview, AiAnomaly]),
     KafkaModule.forRoot(),
   ],
-  controllers: [ReviewController, SummarizerController, AnomalyController],
+  controllers: [
+    ReviewController,
+    SummarizerController,
+    AnomalyController,
+    HealthController,
+  ],
   providers: [
     ReviewService,
     SummarizerService,

@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DatabaseModule } from '@devflow/database';
 import { KafkaModule } from '@devflow/kafka';
+import { HealthController } from '@devflow/common';
 import { Project } from './entities/project.entity';
 import { TeamMember } from './entities/team-member.entity';
 import { ProjectController } from './controllers/project.controller';
@@ -20,7 +21,7 @@ import { TeamService } from './services/team.service';
     TypeOrmModule.forFeature([Project, TeamMember]),
     KafkaModule.forRoot(),
   ],
-  controllers: [ProjectController, TeamController],
+  controllers: [ProjectController, TeamController, HealthController],
   providers: [ProjectService, TeamService],
 })
 export class ProjectModule {}

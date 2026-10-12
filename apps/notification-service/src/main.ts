@@ -3,7 +3,8 @@ import { ValidationPipe, Logger } from '@nestjs/common';
 import { MicroserviceOptions, Transport } from '@nestjs/microservices';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { NotificationModule } from './notification.module';
-import { AllExceptionsFilter } from '@devflow/common';
+import { AllExceptionsFilter, resolveCorsOrigin } from '@devflow/common';
+import { buildKafkaTransportOptions } from '@devflow/kafka';
 
 async function bootstrap() {
   const logger = new Logger('NotificationService');
@@ -14,21 +15,20 @@ async function bootstrap() {
     new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
   );
   app.useGlobalFilters(new AllExceptionsFilter());
-  app.enableCors({ origin: '*', credentials: true });
+  // CORS: restrict to approved origins in production (CORS_ORIGIN), permissive
+  // only when unset for local development.
+  app.enableCors({ origin: resolveCorsOrigin(), credentials: true });
 
   // ─── Kafka transport (Phase 2) ─────────────────────────────
   // Attach a Kafka microservice so @EventPattern handlers in the
   // NotificationConsumer receive domain events published by other services.
-  const brokers = (process.env.KAFKA_BROKERS || 'localhost:9094').split(',');
-  const clientId = process.env.KAFKA_CLIENT_ID || 'devflow';
-  const groupId = process.env.KAFKA_GROUP_ID || 'notification-consumer-group';
-
+  // TLS/SASL for cloud brokers is derived from env vars (local PLAINTEXT by default).
   app.connectMicroservice<MicroserviceOptions>({
     transport: Transport.KAFKA,
-    options: {
-      client: { clientId, brokers },
-      consumer: { groupId },
-    },
+    options: buildKafkaTransportOptions({
+      groupId:
+        process.env.KAFKA_GROUP_ID || 'notification-consumer-group',
+    }),
   });
 
   const config = new DocumentBuilder()
