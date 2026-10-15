@@ -41,8 +41,19 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('api/notifications/docs', app, document);
 
-  await app.startAllMicroservices();
-  logger.log('📡 Kafka consumer connected');
+  // Start the Kafka consumer. If the broker is unreachable at boot (e.g. cloud
+  // credentials not yet set), log and continue so the HTTP server — and its
+  // health check — still come up instead of crash-looping.
+  try {
+    await app.startAllMicroservices();
+    logger.log('📡 Kafka consumer connected');
+  } catch (err) {
+    logger.error(
+      `Kafka consumer failed to start; continuing without it: ${
+        (err as Error).message
+      }`,
+    );
+  }
 
   const port = process.env.NOTIFICATION_SERVICE_PORT || 3005;
   await app.listen(port);

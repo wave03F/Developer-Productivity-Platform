@@ -17,6 +17,7 @@ DevFlow is a microservices platform built as an [Nx](https://nx.dev) monorepo wi
 - [API & Documentation](#api--documentation)
 - [Event-Driven Communication](#event-driven-communication)
 - [Deployment Topology](#deployment-topology)
+- [Deployment](#deployment)
 - [Development](#development)
 - [Roadmap](#roadmap)
 
@@ -385,6 +386,8 @@ Swagger documentation:
 
 Example auth endpoints (`/api/auth`): `POST /register`, `POST /login`, `POST /refresh`, `POST /logout`, `GET /me`, `POST /forgot-password`, `POST /reset-password`, `GET /google`.
 
+Health checks (used by cloud platforms): `GET /api/health` (gateway) and `GET /api/<prefix>/health` for each service (e.g. `/api/auth/health`, `/api/ai/health`).
+
 Kafka UI is available at `http://localhost:8080` for inspecting topics and messages.
 
 ## Event-Driven Communication
@@ -454,6 +457,52 @@ flowchart TB
 ```
 
 > In production, each service and the infrastructure components would typically run as separate containers/pods with managed Postgres, Redis, and Kafka, and TLS terminated at the Gateway or an ingress layer.
+
+## Deployment
+
+The repository is prepared for cloud deployment (production Dockerfiles, health
+checks, Kafka TLS/SASL, database migration tooling, environment templates). No
+cloud resources are provisioned by the repo — you supply the infrastructure and
+credentials.
+
+- **Full guide:** [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — build images, env
+  vars, Postgres/Kafka setup, deploy order, health checks.
+- **Migrations:** [`docs/DATABASE_MIGRATIONS.md`](docs/DATABASE_MIGRATIONS.md) —
+  per-service migration strategy (schema is managed by migrations in production;
+  `synchronize` stays development-only).
+
+### Container images
+
+A single parameterized multi-stage `Dockerfile` builds any service via the
+`SERVICE` build arg:
+
+```bash
+docker build --build-arg SERVICE=gateway              -t devflow-gateway .
+docker build --build-arg SERVICE=auth-service         -t devflow-auth .
+docker build --build-arg SERVICE=project-service      -t devflow-project .
+docker build --build-arg SERVICE=pipeline-service     -t devflow-pipeline .
+docker build --build-arg SERVICE=ai-service           -t devflow-ai .
+docker build --build-arg SERVICE=notification-service -t devflow-notification .
+```
+
+Each service exposes a liveness endpoint for platform health checks:
+`/api/health` (gateway) and `/api/<prefix>/health` (e.g. `/api/auth/health`).
+
+### Cloud configuration (env-gated)
+
+All cloud behavior is opt-in via environment variables, so local development is
+unaffected when they are unset:
+
+| Area | Variables | Local default |
+| --- | --- | --- |
+| Database TLS | `DB_SSL`, `DB_SSL_STRICT` | off (plaintext) |
+| Schema sync | `DB_SYNCHRONIZE` | dev-only (off in prod) |
+| Kafka TLS/SASL | `KAFKA_SSL`, `KAFKA_SASL_MECHANISM`, `KAFKA_SASL_USERNAME`, `KAFKA_SASL_PASSWORD` | off (PLAINTEXT) |
+| CORS | `CORS_ORIGIN` | reflect request origin |
+
+> **Zero-cost note:** running all six services always-on plus managed Kafka and
+> five Postgres databases is not reliably free on current free tiers. See
+> `docs/DEPLOYMENT.md` for the trade-offs before choosing a provider.
 
 ## Development
 

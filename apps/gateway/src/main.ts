@@ -2,7 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { GatewayModule } from './gateway.module';
-import { AllExceptionsFilter, LoggingInterceptor, ResponseTransformInterceptor } from '@devflow/common';
+import { AllExceptionsFilter, LoggingInterceptor, ResponseTransformInterceptor, resolveCorsOrigin } from '@devflow/common';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 
@@ -36,7 +36,7 @@ async function bootstrap() {
 
   // CORS
   app.enableCors({
-    origin: process.env.CORS_ORIGIN || '*',
+    origin: resolveCorsOrigin(),
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'x-correlation-id'],

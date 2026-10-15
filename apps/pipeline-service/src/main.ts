@@ -2,7 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { PipelineModule } from './pipeline.module';
-import { AllExceptionsFilter } from '@devflow/common';
+import { AllExceptionsFilter, resolveCorsOrigin } from '@devflow/common';
 
 async function bootstrap() {
   const logger = new Logger('PipelineService');
@@ -13,7 +13,7 @@ async function bootstrap() {
     new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
   );
   app.useGlobalFilters(new AllExceptionsFilter());
-  app.enableCors({ origin: '*', credentials: true });
+  app.enableCors({ origin: resolveCorsOrigin(), credentials: true });
 
   const config = new DocumentBuilder()
     .setTitle('DevFlow Pipeline Service')

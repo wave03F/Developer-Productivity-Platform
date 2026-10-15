@@ -2,7 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AuthModule } from './auth.module';
-import { AllExceptionsFilter } from '@devflow/common';
+import { AllExceptionsFilter, resolveCorsOrigin } from '@devflow/common';
 
 async function bootstrap() {
   const logger = new Logger('AuthService');
@@ -26,7 +26,7 @@ async function bootstrap() {
 
   // CORS
   app.enableCors({
-    origin: process.env.CORS_ORIGIN || '*',
+    origin: resolveCorsOrigin(),
     credentials: true,
   });
 
