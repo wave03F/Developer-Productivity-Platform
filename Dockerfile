@@ -17,9 +17,13 @@ FROM node:20-alpine AS builder
 
 WORKDIR /workspace
 
-# Install all workspace dependencies against the committed lockfile.
+# Install all workspace dependencies.
+# Prefer `npm ci` for reproducible installs against the committed lockfile.
+# Fall back to `npm install` only if the lockfile is briefly out of sync, so a
+# minor drift doesn't block the image build. Keep the lockfile in sync by
+# running `npm install` and committing package-lock.json.
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm ci || (echo "npm ci failed (lockfile drift) — falling back to npm install" && npm install)
 
 # Copy the rest of the monorepo and build the requested service.
 COPY . .

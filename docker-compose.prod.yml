@@ -1,0 +1,265 @@
+# ============================================================
+# DevFlow — Full-stack local deployment (demo-grade, zero cost)
+#
+# Runs infrastructure + all six services together in one Docker network so
+# the event-driven flows work end-to-end on your machine (Kafka reachable,
+# services proxy each other, databases per service).
+#
+# Usage:
+#   docker compose -f docker-compose.prod.yml up --build
+#   # then open http://localhost:3000/api/health
+#   docker compose -f docker-compose.prod.yml down
+#
+# This does NOT replace docker-compose.yml (infra-only for `npm run dev`).
+# Secrets here are demo values; never use them in a real deployment.
+# ============================================================
+
+services:
+  # ─── Infrastructure ────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: devflow-prod-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: devflow
+      POSTGRES_PASSWORD: devflow_secret
+      POSTGRES_MULTIPLE_DATABASES: devflow_auth,devflow_project,devflow_pipeline,devflow_ai,devflow_notification
+    volumes:
+      - prod_postgres_data:/var/lib/postgresql/data
+      - ./docker/init-multiple-dbs.sh:/docker-entrypoint-initdb.d/init-multiple-dbs.sh
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U devflow']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - devflow-prod
+
+  redis:
+    image: redis:7-alpine
+    container_name: devflow-prod-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - prod_redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - devflow-prod
+
+  kafka:
+    image: apache/kafka:3.7.0
+    container_name: devflow-prod-kafka
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    volumes:
+      - prod_kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ['CMD-SHELL', '/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list']
+      interval: 10s
+      timeout: 10s
+      retries: 5
+    networks:
+      - devflow-prod
+
+  # ─── Application services ──────────────────────────────────
+  # Shared defaults are repeated per service (Compose has no YAML anchors here
+  # for clarity). Each service waits for infra health before starting.
+
+  auth-service:
+    build:
+      context: .
+      args:
+        SERVICE: auth-service
+    image: devflow-auth
+    container_name: devflow-prod-auth
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      AUTH_SERVICE_PORT: 3001
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: devflow
+      POSTGRES_PASSWORD: devflow_secret
+      POSTGRES_DB_AUTH: devflow_auth
+      DB_SYNCHRONIZE: 'true'   # demo only — generates schema on boot. Use migrations in real deployments.
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_CLIENT_ID: devflow
+      JWT_SECRET: demo-jwt-secret-change-me
+      JWT_REFRESH_SECRET: demo-refresh-secret-change-me
+      FRONTEND_URL: http://localhost:3000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - devflow-prod
+
+  project-service:
+    build:
+      context: .
+      args:
+        SERVICE: project-service
+    image: devflow-project
+    container_name: devflow-prod-project
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PROJECT_SERVICE_PORT: 3002
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: devflow
+      POSTGRES_PASSWORD: devflow_secret
+      POSTGRES_DB_PROJECT: devflow_project
+      DB_SYNCHRONIZE: 'true'
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_CLIENT_ID: devflow
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - devflow-prod
+
+  pipeline-service:
+    build:
+      context: .
+      args:
+        SERVICE: pipeline-service
+    image: devflow-pipeline
+    container_name: devflow-prod-pipeline
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PIPELINE_SERVICE_PORT: 3003
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: devflow
+      POSTGRES_PASSWORD: devflow_secret
+      POSTGRES_DB_PIPELINE: devflow_pipeline
+      DB_SYNCHRONIZE: 'true'
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_CLIENT_ID: devflow
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - devflow-prod
+
+  ai-service:
+    build:
+      context: .
+      args:
+        SERVICE: ai-service
+    image: devflow-ai
+    container_name: devflow-prod-ai
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      AI_SERVICE_PORT: 3004
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: devflow
+      POSTGRES_PASSWORD: devflow_secret
+      POSTGRES_DB_AI: devflow_ai
+      DB_SYNCHRONIZE: 'true'
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_CLIENT_ID: devflow
+      KAFKA_GROUP_ID: ai-consumer-group
+      # OPENAI_API_KEY intentionally unset — ai-service falls back to mock output.
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - devflow-prod
+
+  notification-service:
+    build:
+      context: .
+      args:
+        SERVICE: notification-service
+    image: devflow-notification
+    container_name: devflow-prod-notification
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      NOTIFICATION_SERVICE_PORT: 3005
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: devflow
+      POSTGRES_PASSWORD: devflow_secret
+      POSTGRES_DB_NOTIFICATION: devflow_notification
+      DB_SYNCHRONIZE: 'true'
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_CLIENT_ID: devflow
+      KAFKA_GROUP_ID: notification-consumer-group
+      # SMTP_HOST intentionally unset — emails are logged instead of sent.
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - devflow-prod
+
+  gateway:
+    build:
+      context: .
+      args:
+        SERVICE: gateway
+    image: devflow-gateway
+    container_name: devflow-prod-gateway
+    restart: unless-stopped
+    ports:
+      - '3000:3000'
+    environment:
+      NODE_ENV: production
+      GATEWAY_PORT: 3000
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_CLIENT_ID: devflow
+      # Point the proxy at the service names inside the Compose network.
+      AUTH_SERVICE_HOST: auth-service
+      PROJECT_SERVICE_HOST: project-service
+      PIPELINE_SERVICE_HOST: pipeline-service
+      AI_SERVICE_HOST: ai-service
+      NOTIFICATION_SERVICE_HOST: notification-service
+      WEBHOOK_SECRET: demo-webhook-secret
+    depends_on:
+      - auth-service
+      - project-service
+      - pipeline-service
+      - ai-service
+      - notification-service
+    networks:
+      - devflow-prod
+
+volumes:
+  prod_postgres_data:
+  prod_redis_data:
+  prod_kafka_data:
+
+networks:
+  devflow-prod:
+    driver: bridge

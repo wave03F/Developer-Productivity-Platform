@@ -23,10 +23,10 @@ export class User extends BaseEntity {
   @Column({ name: 'google_id', nullable: true, unique: true })
   googleId!: string;
 
-  @Column({ name: 'refresh_token', nullable: true })
+  @Column({ name: 'refresh_token', type: 'varchar', nullable: true })
   refreshToken!: string | null;
 
-  @Column({ name: 'reset_password_token', nullable: true })
+  @Column({ name: 'reset_password_token', type: 'varchar', nullable: true })
   resetPasswordToken!: string | null;
 
   @Column({ name: 'reset_password_expires', type: 'timestamptz', nullable: true })

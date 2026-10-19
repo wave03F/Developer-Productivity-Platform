@@ -188,3 +188,31 @@ databases, is **not reliably free** on current free tiers (service-hour caps,
 free-DB expiry, consumer services that must not sleep). This repo is prepared
 for deployment but intentionally provisions nothing. See the conversation notes
 / `README.md` roadmap for the free-tier trade-offs before choosing a provider.
+
+## Troubleshooting
+
+### `npm ci` fails: "package.json and package-lock.json are not in sync"
+
+If a Docker build reports missing packages (e.g. `Missing: chokidar from lock
+file`), the committed `package-lock.json` has drifted from `package.json`
+(commonly after adding a dependency). Fix it at the source:
+
+```bash
+npm install            # re-syncs package-lock.json
+git add package-lock.json
+git commit -m "chore: sync package-lock.json"
+```
+
+The Dockerfile also falls back to `npm install` automatically if `npm ci` fails,
+so builds still succeed during a brief drift — but committing a synced lockfile
+keeps builds fully reproducible.
+
+### Docker Desktop: `500 Internal Server Error ... /_ping`
+
+The Docker Desktop Linux engine was starting or briefly unavailable. Wait for
+Docker Desktop to report "running" and re-run the build.
+
+### `'#' is not recognized as an internal or external command`
+
+A comment line (starting with `#`) was pasted into `cmd.exe`. Run only the
+actual `docker build ...` commands; skip comment lines.

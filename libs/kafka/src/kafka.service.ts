@@ -22,9 +22,40 @@ export class KafkaProducerService implements OnModuleInit {
 
   constructor(@Inject(KAFKA_CLIENT) private readonly kafkaClient: ClientKafka) {}
 
+  private connected = false;
+
   async onModuleInit() {
-    await this.kafkaClient.connect();
-    this.logger.log('Kafka producer connected');
+    // Connect in the background. If the broker is unreachable at boot (e.g. the
+    // cloud broker isn't ready or credentials are missing), log and continue so
+    // the HTTP server — and its health check — still start instead of crashing.
+    try {
+      await this.kafkaClient.connect();
+      this.connected = true;
+      this.logger.log('Kafka producer connected');
+    } catch (error) {
+      this.connected = false;
+      this.logger.error(
+        `Kafka producer failed to connect; will retry on first emit: ${
+          (error as Error).message
+        }`,
+      );
+    }
+  }
+
+  /** Ensure the client is connected before emitting (lazy reconnect). */
+  private async ensureConnected(): Promise<boolean> {
+    if (this.connected) return true;
+    try {
+      await this.kafkaClient.connect();
+      this.connected = true;
+      this.logger.log('Kafka producer connected (lazy)');
+      return true;
+    } catch (error) {
+      this.logger.error(
+        `Kafka producer still unavailable: ${(error as Error).message}`,
+      );
+      return false;
+    }
   }
 
   async emit<T>(topic: string, data: T, source: string): Promise<void> {
