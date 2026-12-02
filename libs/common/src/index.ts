@@ -36,3 +36,7 @@ export * from './health/health.controller';
 
 // Config helpers
 export * from './config/cors';
+
+// Crypto (field-level encryption for secrets at rest)
+export * from './crypto/crypto.util';
+export * from './crypto/crypto.service';

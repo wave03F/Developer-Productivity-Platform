@@ -3,7 +3,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { NotFoundException } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { KafkaProducerService } from '@devflow/kafka';
-import { KafkaTopics, ProjectRole } from '@devflow/common';
+import { KafkaTopics, ProjectRole, CryptoService } from '@devflow/common';
 import { ProjectService } from './project.service';
 import { Project } from '../entities/project.entity';
 import { TeamMember } from '../entities/team-member.entity';
@@ -13,6 +13,7 @@ describe('ProjectService', () => {
   let projectRepo: jest.Mocked<Repository<Project>>;
   let teamRepo: jest.Mocked<Repository<TeamMember>>;
   let kafkaProducer: jest.Mocked<KafkaProducerService>;
+  let crypto: jest.Mocked<CryptoService>;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -35,6 +36,24 @@ describe('ProjectService', () => {
           provide: KafkaProducerService,
           useValue: { emit: jest.fn().mockResolvedValue(undefined) },
         },
+        {
+          provide: CryptoService,
+          useValue: {
+            // Prefix-based fake so tests can assert encryption happened.
+            encrypt: jest.fn((v) =>
+              v === undefined || v === null || v === '' ? v : `enc(${v})`,
+            ),
+            decrypt: jest.fn((v) =>
+              typeof v === 'string' && v.startsWith('enc(')
+                ? v.slice(4, -1)
+                : v,
+            ),
+            isEncrypted: jest.fn(
+              (v) => typeof v === 'string' && v.startsWith('enc('),
+            ),
+            isEnabled: jest.fn(() => true),
+          },
+        },
       ],
     }).compile();
 
@@ -42,6 +61,7 @@ describe('ProjectService', () => {
     projectRepo = module.get(getRepositoryToken(Project));
     teamRepo = module.get(getRepositoryToken(TeamMember));
     kafkaProducer = module.get(KafkaProducerService);
+    crypto = module.get(CryptoService);
   });
 
   afterEach(() => jest.clearAllMocks());
@@ -75,6 +95,84 @@ describe('ProjectService', () => {
         'project-service',
       );
       expect(result.id).toBe('proj-1');
+    });
+
+    it('encrypts gitToken before persisting and strips it from the response', async () => {
+      projectRepo.save.mockImplementation(async (p) => ({
+        id: 'proj-2',
+        ...(p as object),
+      }) as Project);
+      teamRepo.save.mockResolvedValue({} as TeamMember);
+
+      const result = await service.create({
+        name: 'Repo',
+        ownerId: 'owner-1',
+        gitToken: 'ghp_secret',
+      } as never);
+
+      // Token was encrypted before being handed to the repository.
+      expect(crypto.encrypt).toHaveBeenCalledWith('ghp_secret');
+      expect(projectRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ gitToken: 'enc(ghp_secret)' }),
+      );
+      // Response never carries the token (encrypted or not).
+      expect((result as unknown as Record<string, unknown>).gitToken).toBeUndefined();
+    });
+  });
+
+  describe('git token handling', () => {
+    it('getDecryptedGitToken returns the decrypted value', async () => {
+      projectRepo.findOne.mockResolvedValue({
+        id: 'proj-1',
+        gitToken: 'enc(ghp_secret)',
+      } as Project);
+
+      await expect(service.getDecryptedGitToken('proj-1')).resolves.toBe(
+        'ghp_secret',
+      );
+      expect(crypto.decrypt).toHaveBeenCalledWith('enc(ghp_secret)');
+    });
+
+    it('findOne strips gitToken from the returned entity', async () => {
+      projectRepo.findOne.mockResolvedValue({
+        id: 'proj-1',
+        gitToken: 'enc(ghp_secret)',
+        members: [],
+      } as unknown as Project);
+
+      const result = await service.findOne('proj-1');
+      expect((result as unknown as Record<string, unknown>).gitToken).toBeUndefined();
+    });
+
+    it('update re-encrypts a newly provided gitToken', async () => {
+      projectRepo.findOne.mockResolvedValue({
+        id: 'proj-1',
+        gitToken: 'enc(old)',
+        members: [],
+      } as unknown as Project);
+      projectRepo.save.mockImplementation(async (p) => p as Project);
+
+      await service.update('proj-1', { gitToken: 'ghp_new' } as never);
+
+      expect(crypto.encrypt).toHaveBeenCalledWith('ghp_new');
+      expect(projectRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ gitToken: 'enc(ghp_new)' }),
+      );
+    });
+
+    it('update leaves the stored token untouched when none is provided', async () => {
+      projectRepo.findOne.mockResolvedValue({
+        id: 'proj-1',
+        gitToken: 'enc(old)',
+        members: [],
+      } as unknown as Project);
+      projectRepo.save.mockImplementation(async (p) => p as Project);
+
+      await service.update('proj-1', { name: 'Renamed' } as never);
+
+      expect(projectRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ gitToken: 'enc(old)', name: 'Renamed' }),
+      );
     });
   });
 
@@ -120,3 +218,4 @@ describe('ProjectService', () => {
     });
   });
 });
+

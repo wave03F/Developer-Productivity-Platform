@@ -22,6 +22,16 @@ export class CreateProjectDto {
   @IsEnum(['github', 'gitlab'])
   gitProvider?: string;
 
+  @ApiPropertyOptional({
+    description:
+      'Git access token. Stored encrypted at rest (AES-256-GCM) and never returned in responses.',
+    example: 'ghp_xxxxxxxxxxxxxxxxxxxx',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  gitToken?: string;
+
   @ApiProperty({ description: 'Owner user ID' })
   @IsUUID()
   ownerId!: string;

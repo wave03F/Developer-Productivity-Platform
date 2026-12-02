@@ -5,7 +5,9 @@ services:
     container_name: devflow-postgres
     restart: unless-stopped
     ports:
-      - '5432:5432'
+      # Host port 5433 to avoid clashing with a native PostgreSQL install on
+      # 5432. Inside the container/network the port stays 5432.
+      - '5433:5432'
     environment:
       POSTGRES_USER: devflow
       POSTGRES_PASSWORD: devflow_secret

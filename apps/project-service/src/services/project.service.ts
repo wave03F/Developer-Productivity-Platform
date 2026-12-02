@@ -6,7 +6,13 @@ import { TeamMember } from '../entities/team-member.entity';
 import { CreateProjectDto } from '../dto/create-project.dto';
 import { UpdateProjectDto } from '../dto/update-project.dto';
 import { KafkaProducerService } from '@devflow/kafka';
-import { KafkaTopics, PaginationDto, PaginatedResponseDto, ProjectRole } from '@devflow/common';
+import {
+  KafkaTopics,
+  PaginationDto,
+  PaginatedResponseDto,
+  ProjectRole,
+  CryptoService,
+} from '@devflow/common';
 
 @Injectable()
 export class ProjectService {
@@ -18,7 +24,23 @@ export class ProjectService {
     @InjectRepository(TeamMember)
     private readonly teamMemberRepository: Repository<TeamMember>,
     private readonly kafkaProducer: KafkaProducerService,
+    private readonly crypto: CryptoService,
   ) {}
+
+  /**
+   * Removes the sensitive `gitToken` from an entity before it is returned to
+   * a client. The token is only ever used server-side (e.g. to clone a repo),
+   * so it must never appear in API responses.
+   */
+  private sanitize<T extends Project>(project: T): T {
+    if (project && 'gitToken' in project) {
+      // Return a shallow copy without the token rather than mutating the
+      // managed entity instance.
+      const { gitToken: _gitToken, ...rest } = project;
+      return rest as unknown as T;
+    }
+    return project;
+  }
 
   async create(dto: CreateProjectDto) {
     const project = this.projectRepository.create({
@@ -26,6 +48,7 @@ export class ProjectService {
       description: dto.description,
       gitUrl: dto.gitUrl,
       gitProvider: dto.gitProvider,
+      gitToken: this.crypto.encrypt(dto.gitToken) ?? undefined,
       ownerId: dto.ownerId,
       settings: dto.settings || {},
     });
@@ -53,7 +76,7 @@ export class ProjectService {
 
     this.logger.log(`Project created: ${savedProject.name} (${savedProject.id})`);
 
-    return savedProject;
+    return this.sanitize(savedProject);
   }
 
   async findAll(pagination: PaginationDto) {
@@ -65,10 +88,18 @@ export class ProjectService {
       take: pagination.limit,
     });
 
-    return new PaginatedResponseDto(projects, total, pagination);
+    return new PaginatedResponseDto(
+      projects.map((p) => this.sanitize(p)),
+      total,
+      pagination,
+    );
   }
 
-  async findOne(id: string) {
+  /**
+   * Internal lookup that returns the full managed entity (including the
+   * encrypted `gitToken`). Not exposed to controllers.
+   */
+  private async findRaw(id: string) {
     const project = await this.projectRepository.findOne({
       where: { id },
       relations: ['members'],
@@ -79,6 +110,20 @@ export class ProjectService {
     }
 
     return project;
+  }
+
+  async findOne(id: string) {
+    const project = await this.findRaw(id);
+    return this.sanitize(project);
+  }
+
+  /**
+   * Returns the decrypted git token for a project, for server-side use only
+   * (e.g. cloning a repository). Never expose this via a controller.
+   */
+  async getDecryptedGitToken(id: string): Promise<string | null | undefined> {
+    const project = await this.findRaw(id);
+    return this.crypto.decrypt(project.gitToken);
   }
 
   async findByUser(userId: string, pagination: PaginationDto) {
@@ -93,26 +138,38 @@ export class ProjectService {
       .take(pagination.limit);
 
     const [projects, total] = await qb.getManyAndCount();
-    return new PaginatedResponseDto(projects, total, pagination);
+    return new PaginatedResponseDto(
+      projects.map((p) => this.sanitize(p)),
+      total,
+      pagination,
+    );
   }
 
   async update(id: string, dto: UpdateProjectDto) {
-    const project = await this.findOne(id);
+    const project = await this.findRaw(id);
 
-    Object.assign(project, dto);
+    // Encrypt a newly provided git token; omit the field entirely when the
+    // caller did not send one so the stored value is preserved.
+    const { gitToken, ...rest } = dto;
+    Object.assign(project, rest);
+    if (gitToken !== undefined) {
+      project.gitToken = this.crypto.encrypt(gitToken) ?? (undefined as never);
+    }
+
     const updated = await this.projectRepository.save(project);
 
     await this.kafkaProducer.emit(
       KafkaTopics.PROJECT_UPDATED,
-      { projectId: id, changes: dto },
+      // Never emit the raw token on the event bus.
+      { projectId: id, changes: rest },
       'project-service',
     );
 
-    return updated;
+    return this.sanitize(updated);
   }
 
   async remove(id: string) {
-    const project = await this.findOne(id);
+    const project = await this.findRaw(id);
 
     // Soft delete
     project.active = false;

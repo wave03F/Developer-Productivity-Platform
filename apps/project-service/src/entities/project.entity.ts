@@ -18,7 +18,7 @@ export class Project extends BaseEntity {
   gitProvider!: string; // 'github' | 'gitlab'
 
   @Column({ name: 'git_token', nullable: true })
-  gitToken!: string; // Encrypted in production
+  gitToken!: string; // Encrypted at rest (AES-256-GCM) via CryptoService
 
   @Column({ type: 'jsonb', nullable: true, default: '{}' })
   settings!: Record<string, unknown>;
