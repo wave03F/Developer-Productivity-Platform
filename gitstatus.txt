@@ -1,9 +1,0 @@
- M apps/ai-service/src/main.ts
- M apps/auth-service/src/main.ts
- M apps/gateway/src/main.ts
- M apps/notification-service/src/main.ts
- M apps/pipeline-service/src/main.ts
- M apps/project-service/src/main.ts
-?? docs/
-?? gitstatus.txt
-?? libs/common/src/config/cors.spec.ts
